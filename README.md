@@ -9,28 +9,25 @@ This repository contains the Rust workspace measured in:
 > [arXiv:2605.17076](https://arxiv.org/abs/2605.17076) [cs.LG].
 
 S-Bus is an HTTP middleware that applies optimistic concurrency control
-to multi-agent LLM state. The server-side **DeliveryLog** records
-every HTTP `GET` request per agent session, automatically reconstructing
-each agent's read-set at commit time and rejecting commits whose
-cross-shard reads have been superseded — without any agent SDK changes
-under HTTP/1.1.
+to multi-agent LLM state. The server-side **DeliveryLog** records every HTTP
+`GET` request in each agent session. At commit time, S-Bus rebuilds what each agent read from
+this log. It rejects a commit if one of its cross-shard reads is out of date. Agents need no
+SDK changes under HTTP/1.1.
 
 **Companion repositories and datasets:**
 
-- [`sbus-experiments`](https://github.com/sajjadanwar0/sbus-experiments) —
-  Python experimental harness producing every empirical measurement in
-  the paper, including the PH-3 LLM-judge validation against an
-  independent human annotator (strict κ=0.93, n=93, 96.8% raw agreement)
-  added in v2 of the preprint.
-- [`sbus-formals`](https://github.com/sajjadanwar0/sbus-formals) —
-  TLA+, TLAPS, and Dafny mechanised proofs.
-- [`sbus-benchmarks` on Hugging Face](https://huggingface.co/datasets/sajjadanwar0/sbus-benchmarks) —
+- [`sbus-experiments`](https://github.com/sajjadanwar0/sbus-experiments):
+  the Python code for every measurement in the paper. It includes the
+  PH-3 comparison of the GPT-4o judge with a human annotator. They agree little better than
+  chance (κ=0.08, n=144).
+- [`sbus-formals`](https://github.com/sajjadanwar0/sbus-formals):
+  TLA+, TLAPS, and Dafny mechanized proofs.
+- [`sbus-benchmarks` on Hugging Face](https://huggingface.co/datasets/sajjadanwar0/sbus-benchmarks):
   the PH-3 human annotations and the long-horizon planning benchmarks
   used in the paper, archived for direct citation and reuse. Two configs:
-  - `ph3_human_annotations`: two independent human raters on 400
-    (session, shard) pairs; strict yes/no κ=0.93, 3-class κ=0.69, with
-    77% of rows carrying at least one "unclear" label reported as a
-    substantive finding rather than smoothed away.
+  - `ph3_human_annotations`: labels by Zahid Hussain, used in the paper, and a second set by the
+    author, on 400 (session, shard) pairs. Between these two humans: strict yes/no κ=0.93, 3-class κ=0.69, with
+    77% of rows carrying at least one "unclear" label reported as a finding.
   - `long_horizon_tasks`: 15-task LHP set plus a 30-task multidomain set.
 
   The annotation tool (HTML UI, protocol guide, and scoring script) is
@@ -133,7 +130,7 @@ sled persistence. Zero `unsafe` blocks.
 | `POST` | `/shard` | Create a new shard with initial content |
 | `GET` | `/shard/:key` | Read current shard content; logged in DeliveryLog |
 | `GET` | `/shards` | List all shard keys |
-| `POST` | `/commit` | Atomic Commit Protocol — single-shard |
+| `POST` | `/commit` | Atomic Commit Protocol, single shard |
 | `POST` | `/commit/v2` | ACP with explicit cross-shard `read_set` (ARSI mode) |
 | `POST` | `/rollback` | Roll back a shard to a prior version |
 | `GET` | `/stats` | Server statistics + ORI counters (`view_checked_commits`, `view_divergent_commits`) |
@@ -162,7 +159,7 @@ cargo run --release -p sbus-server --features raft -- \
     --node-id 0 --peers 127.0.0.1:7100,127.0.0.1:7101,127.0.0.1:7102
 ```
 
-Election timeout is randomised in `[500, 1000]` ms; heartbeat interval
+Election timeout is randomized in `[500, 1000]` ms; heartbeat interval
 is 250 ms. See the paper's §IX for the full distributed-deployment
 discussion and Exp. DR-9 for empirical validation.
 
@@ -219,10 +216,9 @@ REDIS_URL=redis://127.0.0.1:6379 \
 Transparent LLM-API proxy used in the paper's Exp. PROXY-PH2 to
 decompose Rhidden coverage into HTTP-this-step, DL-accumulation, and
 proxy-marginal components. The proxy intercepts `/v1/chat/completions`
-(OpenAI), `/v1/messages` (Anthropic), and `/v1beta/models/...`
-(Google), scans response content for shard-vocabulary keywords, and
-populates the upstream `sbus-server`'s DeliveryLog with detected
-references at the agent's read-time version (skip-if-exists semantics).
+(OpenAI), `/v1/messages` (Anthropic), and `/v1beta/models/...` (Google). It scans each response
+for shard-vocabulary keywords. It then adds the references it finds to the DeliveryLog of the
+upstream `sbus-server`, at the version the agent read. Existing entries are skipped.
 
 ```bash
 SBUS_PROXY_VOCAB="models_state,query_compiler,test_fixture,review_notes" \
@@ -238,8 +234,8 @@ DeliveryLog forwarding; vendor responses are passed through unmodified.
 The paper reports the proxy's contribution as
 **+0.0018 paired marginal at V=4** (Table XV), with monotonically
 negative throughput contribution at larger vocabulary sizes.
-Keyword-scan is safety-preserving but coverage-marginal at the proxy
-layer; semantic-extraction-at-proxy is open work (Limitation 16).
+The keyword scan keeps safety but adds little coverage at the proxy. Semantic extraction at the
+proxy is open work (Limitation 16).
 
 ---
 
@@ -254,10 +250,9 @@ these counters.
 The end-to-end experiments live in
 [`sbus-experiments`](https://github.com/sajjadanwar0/sbus-experiments)
 and require this repository's binaries running. See that repo's
-`README.md` for the full reproduction recipe, including the PH-3
-LLM-judge validation against the independent human annotator
-(`first.csv`, `second_human_annotator.csv`, `score_annotations.py`)
-added in v2 of the preprint.
+`README.md` for the full reproduction recipe, including the PH-3 comparison of the
+GPT-4o judge with a human annotator (`gpt4o_labels.csv`, `second_human_annotator.csv`,
+`score_annotations.py`).
 
 The PH-3 human annotations and the long-horizon planning benchmarks
 referenced above are also archived on Hugging Face at
@@ -281,13 +276,11 @@ and scoring script bundled.
 **Does not establish:**
 
 - **Formal correspondence between this code and the paper's TLA+/Dafny
-  specifications.** Refinement to the implementation is empirical
-  (884,110-attempt zero-corruption evidence in the paper), not
-  mechanised. Standard practice short of IronFleet. See
+  specifications.** Refinement to the implementation is
+  supported by tests, not by proof: the paper reports 884,110 attempts with zero corruption. See
   [`sbus-formals`](https://github.com/sajjadanwar0/sbus-formals) for
   the abstract-algorithm proofs.
-- **Production hardening.** This is a research artifact. There is no
-  HMAC request signing (Limitation 5 in the paper, future work),
+- **Production hardening.** This is a research artifact. There is no HMAC request signing (Limitation 5 in the paper, future work),
   no TLS termination (use a reverse proxy), no multi-tenant isolation,
   and no rate limiting beyond what `axum` provides by default.
 
